@@ -69,6 +69,8 @@ new LocalAcmeDnsStack(app, "LocalAcmeDnsStack", {
     "finance.wainwright.fun",
     // Brush Time (kids' tooth brushing, ../brush) on the Mac (26 Oct 2026).
     "brush.wainwright.fun",
+    // Downtime (naughty-step tablet at the bottom of the stairs, ../downtime) on the Mac (3 Nov 2026).
+    "downtime.wainwright.fun",
   ],
   userName: "wainwright-fun-local-acme",
 });
