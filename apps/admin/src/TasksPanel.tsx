@@ -32,6 +32,7 @@ import {
   type Task,
   type TaskCompletion,
 } from "./api";
+import { CLAIMED_PAGE, claimedPage, splitRedemptionList } from "./redemption-list";
 
 function stockNotice(
   result: { stock_error?: string | null; stock_warning?: string | null },
@@ -361,6 +362,7 @@ export function TasksPanel({ accessToken }: { accessToken: string }) {
   const [bonusDraft, setBonusDraft] = useState<BonusDraft>(EMPTY_BONUS_DRAFT);
   const [papers, setPapers] = useState<Record<string, { options: HouseholdConsumableOption[]; warning: string | null; choice: string; loaded: boolean }>>({});
   const [notice, setNotice] = useState<{ text: string; tone: "ok" | "warn" | "error" } | null>(null);
+  const [claimedShown, setClaimedShown] = useState(CLAIMED_PAGE);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -851,6 +853,99 @@ export function TasksPanel({ accessToken }: { accessToken: string }) {
     list.push(c);
     completionsByTaskChild.set(key, list);
   }
+
+  const { pending: pendingRedemptions, claimed: claimedRedemptions } = splitRedemptionList(redemptions);
+  const visibleClaimed = claimedPage(claimedRedemptions, claimedShown);
+
+  const renderRedemption = (r: RewardRedemption) => {
+    const reward = rewards?.find((w) => w.reward_id === r.reward_id);
+    const spec = consumableOf(reward);
+    const paperKey = spec ? `${spec.category}:${spec.sheets}` : "";
+    const paper = paperKey ? papers[paperKey] : undefined;
+    const needsChoice = r.status === "pending" && !!paper && paper.options.length > 0;
+    const paperLabel = spec?.category === "printer-paper" ? "paper" : (spec?.category ?? "stock");
+    return (
+      <div
+        key={r.redemption_id}
+        className={`flex flex-col gap-2 bg-surface border rounded-lg px-4 py-2 text-sm ${
+          r.status === "pending" ? "border-amber-300" : "border-border"
+        }`}
+      >
+        <div className="flex items-center gap-3">
+          <span className="font-semibold">{childName(r.child_subdomain)}</span>
+          <span className="flex-1 min-w-0 truncate">{reward?.title ?? r.reward_id}</span>
+          <span className="text-muted whitespace-nowrap">{friendlyDateTime(r.redeemed_at)}</span>
+          <span className="text-xs text-muted">
+            {r.redeemed_by === "parent" ? "by grown-up · " : ""}
+            {r.status === "pending" ? "waiting" : "claimed ✓"}
+          </span>
+          <span className="font-bold text-accent-strong whitespace-nowrap">-{r.tickets}</span>
+          {r.status === "pending" && (
+            <>
+              <button
+                type="button"
+                disabled={saving || (!!spec && !paper?.loaded) || (needsChoice && !paper?.choice)}
+                onClick={() => redemptionAction(r.child_subdomain, r.redemption_id, "claim", needsChoice ? paper?.choice : undefined)}
+                className="min-h-8 px-3 rounded-md border border-green-200 bg-green-50 text-green-700 font-semibold text-xs cursor-pointer transition-colors hover:bg-green-100 disabled:opacity-50"
+              >
+                Claimed!
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => redemptionAction(r.child_subdomain, r.redemption_id, "refund")}
+                className="min-h-8 px-3 rounded-md border border-border bg-surface-solid font-semibold text-xs cursor-pointer transition-colors hover:bg-surface-hover disabled:opacity-50"
+              >
+                Refund
+              </button>
+            </>
+          )}
+          {r.status === "claimed" && (!!r.household_use?.recorded || !!spec) && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => redemptionAction(r.child_subdomain, r.redemption_id, "refund")}
+              className="min-h-8 px-3 rounded-md border border-border bg-surface-solid font-semibold text-xs cursor-pointer transition-colors hover:bg-surface-hover disabled:opacity-50"
+            >
+              Refund
+            </button>
+          )}
+        </div>
+        {r.status === "pending" && spec && (
+          paper?.options.length ? (
+            <label className="block text-xs font-semibold text-muted">
+              Which {paperLabel} — {spec.sheets} sheets
+              <select
+                className="mt-1 block min-h-10 w-full max-w-xl rounded-md border border-border bg-surface-solid px-2 text-sm font-semibold text-text"
+                value={paper.choice}
+                onChange={(event) =>
+                  setPapers((prev) => ({
+                    ...prev,
+                    [paperKey]: { ...paper, choice: event.target.value },
+                  }))
+                }
+              >
+                {paper.options.map((option) => (
+                  <option key={option.product_slug} value={option.product_slug}>
+                    {option.name} ({option.sheets_remaining} sheets left)
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className={`text-sm ${paper?.loaded ? "font-semibold text-amber-950" : "text-muted"}`}>
+              {paper?.loaded ? paper.warning : "Checking Household paper…"}
+            </p>
+          )
+        )}
+        {r.status === "claimed" && r.household_use?.recorded && (
+          <p className="text-xs text-muted">
+            Used {r.household_use.sheets} sheets of {r.household_use.name || r.household_use.product_slug}.
+          </p>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-8">
@@ -1522,104 +1617,39 @@ export function TasksPanel({ accessToken }: { accessToken: string }) {
           </div>
         )}
         <p className="text-muted text-sm mb-4">
-          Every reward swap, newest first. Mark a reward Claimed once the child
-          has received it. A paper reward asks which pack to take the sheets from.
-          Refunding that claim puts the sheets back.
+          Anything still waiting stays at the top, however old. Claimed rewards
+          are newest first. Mark a reward Claimed once the child has received it.
+          A paper reward asks which pack to take the sheets from. Refunding that
+          claim puts the sheets back.
         </p>
         {redemptions.length === 0 && (
           <p className="text-muted text-sm">Nothing redeemed yet.</p>
         )}
-        <div className="flex flex-col gap-2">
-          {redemptions.slice(0, 50).map((r) => {
-            const reward = rewards?.find((w) => w.reward_id === r.reward_id);
-            const spec = consumableOf(reward);
-            const paperKey = spec ? `${spec.category}:${spec.sheets}` : "";
-            const paper = paperKey ? papers[paperKey] : undefined;
-            const needsChoice = r.status === "pending" && !!paper && paper.options.length > 0;
-            const paperLabel = spec?.category === "printer-paper" ? "paper" : (spec?.category ?? "stock");
-            return (
-              <div
-                key={r.redemption_id}
-                className={`flex flex-col gap-2 bg-surface border rounded-lg px-4 py-2 text-sm ${
-                  r.status === "pending" ? "border-amber-300" : "border-border"
-                }`}
+        {pendingRedemptions.length > 0 && (
+          <div className="mb-6">
+            <h3 className="text-base font-extrabold mb-2">Waiting to be claimed</h3>
+            <div className="flex flex-col gap-2">
+              {pendingRedemptions.map(renderRedemption)}
+            </div>
+          </div>
+        )}
+        {claimedRedemptions.length > 0 && (
+          <div>
+            <h3 className="text-base font-extrabold mb-2">Claimed</h3>
+            <div className="flex flex-col gap-2">
+              {visibleClaimed.map(renderRedemption)}
+            </div>
+            {visibleClaimed.length < claimedRedemptions.length && (
+              <button
+                type="button"
+                onClick={() => setClaimedShown((shown) => shown + CLAIMED_PAGE)}
+                className="mt-3 min-h-10 px-4 rounded-md border border-border bg-surface-solid font-semibold text-sm cursor-pointer transition-colors hover:bg-surface-hover"
               >
-                <div className="flex items-center gap-3">
-                  <span className="font-semibold">{childName(r.child_subdomain)}</span>
-                  <span className="flex-1 min-w-0 truncate">{reward?.title ?? r.reward_id}</span>
-                  <span className="text-muted whitespace-nowrap">{friendlyDateTime(r.redeemed_at)}</span>
-                  <span className="text-xs text-muted">
-                    {r.redeemed_by === "parent" ? "by grown-up · " : ""}
-                    {r.status === "pending" ? "waiting" : "claimed ✓"}
-                  </span>
-                  <span className="font-bold text-accent-strong whitespace-nowrap">-{r.tickets}</span>
-                  {r.status === "pending" && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={saving || (!!spec && !paper?.loaded) || (needsChoice && !paper?.choice)}
-                        onClick={() => redemptionAction(r.child_subdomain, r.redemption_id, "claim", needsChoice ? paper?.choice : undefined)}
-                        className="min-h-8 px-3 rounded-md border border-green-200 bg-green-50 text-green-700 font-semibold text-xs cursor-pointer transition-colors hover:bg-green-100 disabled:opacity-50"
-                      >
-                        Claimed!
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => redemptionAction(r.child_subdomain, r.redemption_id, "refund")}
-                        className="min-h-8 px-3 rounded-md border border-border bg-surface-solid font-semibold text-xs cursor-pointer transition-colors hover:bg-surface-hover disabled:opacity-50"
-                      >
-                        Refund
-                      </button>
-                    </>
-                  )}
-                  {r.status === "claimed" && (!!r.household_use?.recorded || !!spec) && (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => redemptionAction(r.child_subdomain, r.redemption_id, "refund")}
-                      className="min-h-8 px-3 rounded-md border border-border bg-surface-solid font-semibold text-xs cursor-pointer transition-colors hover:bg-surface-hover disabled:opacity-50"
-                    >
-                      Refund
-                    </button>
-                  )}
-                </div>
-                {r.status === "pending" && spec && (
-                  paper?.options.length ? (
-                    <label className="block text-xs font-semibold text-muted">
-                      Which {paperLabel} — {spec.sheets} sheets
-                      <select
-                        className="mt-1 block min-h-10 w-full max-w-xl rounded-md border border-border bg-surface-solid px-2 text-sm font-semibold text-text"
-                        value={paper.choice}
-                        onChange={(event) =>
-                          setPapers((prev) => ({
-                            ...prev,
-                            [paperKey]: { ...paper, choice: event.target.value },
-                          }))
-                        }
-                      >
-                        {paper.options.map((option) => (
-                          <option key={option.product_slug} value={option.product_slug}>
-                            {option.name} ({option.sheets_remaining} sheets left)
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : (
-                    <p className={`text-sm ${paper?.loaded ? "font-semibold text-amber-950" : "text-muted"}`}>
-                      {paper?.loaded ? paper.warning : "Checking Household paper…"}
-                    </p>
-                  )
-                )}
-                {r.status === "claimed" && r.household_use?.recorded && (
-                  <p className="text-xs text-muted">
-                    Used {r.household_use.sheets} sheets of {r.household_use.name || r.household_use.product_slug}.
-                  </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                Show more
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Completion log */}
