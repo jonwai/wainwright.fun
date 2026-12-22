@@ -347,6 +347,16 @@ export function resolveChildConfig(
       hidden: true,
       web_clip: true,
     },
+    // Books (kids' audiobooks at books.wainwright.email — a different domain from
+    // config.domain). Hidden from the launcher, allowed by the web filter, pinned
+    // as a Home Screen Web Clip. The URL is absolute so clip UUIDs stay tied to
+    // this host rather than *.wainwright.fun.
+    {
+      name: "Books",
+      url: "https://books.wainwright.email",
+      hidden: true,
+      web_clip: true,
+    },
     // Sky ID is in the profiles installed on the iPads (restored so a build from the repo matches
     // them; see packages/infra/scripts/verify-sky-id.ts). Chores was retired on 11 Oct 2026.
     {

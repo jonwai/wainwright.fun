@@ -24,6 +24,7 @@ function expectedStableUuid(seed: string): string {
 
 const SNACKS = "https://snacks.wainwright.fun";
 const HOUSEHOLD = "https://household.wainwright.fun";
+const BOOKS = "https://books.wainwright.email";
 
 function site(name: string, url: string): WebsiteEntry {
   return { name, url };
@@ -126,6 +127,30 @@ check(
   "adding an app keeps the snacks Web Clip UUID",
   withExtraApp.get(`${lydiaId}.webclip.${snacksUuid.toLowerCase()}`),
   snacksUuid,
+);
+
+const withBooks = [site("Snacks", SNACKS), site("Household", HOUSEHOLD), site("Books", BOOKS)];
+const booksProfile = uuidsByIdentifier(generateProfile(fixture(lydiaId, withBooks)));
+const booksUuid = expectedStableUuid(`${lydiaId}|webclip|${BOOKS}`);
+check(
+  "adding the Books clip keeps the snacks Web Clip UUID",
+  booksProfile.get(`${lydiaId}.webclip.${snacksUuid.toLowerCase()}`),
+  snacksUuid,
+);
+check(
+  "adding the Books clip keeps the household Web Clip UUID",
+  booksProfile.get(`${lydiaId}.webclip.${householdUuid.toLowerCase()}`),
+  householdUuid,
+);
+check(
+  "adding the Books clip keeps the root UUID",
+  booksProfile.get(lydiaId),
+  lydia.get(lydiaId),
+);
+check(
+  "Books Web Clip UUID is seeded from the wainwright.email URL",
+  booksProfile.get(`${lydiaId}.webclip.${booksUuid.toLowerCase()}`),
+  booksUuid,
 );
 
 const ethan = uuidsByIdentifier(generateProfile(fixture(ethanId, websites)));
