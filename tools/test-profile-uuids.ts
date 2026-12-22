@@ -24,7 +24,7 @@ function expectedStableUuid(seed: string): string {
 
 const SNACKS = "https://snacks.wainwright.fun";
 const HOUSEHOLD = "https://household.wainwright.fun";
-const BOOKS = "https://books.wainwright.email";
+const BOOKS = "https://books.wainwright.fun";
 
 function site(name: string, url: string): WebsiteEntry {
   return { name, url };
@@ -148,7 +148,7 @@ check(
   lydia.get(lydiaId),
 );
 check(
-  "Books Web Clip UUID is seeded from the wainwright.email URL",
+  "Books Web Clip UUID is seeded from the books.wainwright.fun URL",
   booksProfile.get(`${lydiaId}.webclip.${booksUuid.toLowerCase()}`),
   booksUuid,
 );

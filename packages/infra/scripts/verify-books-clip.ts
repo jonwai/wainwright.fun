@@ -1,8 +1,7 @@
 /**
- * The Books web app (https://books.wainwright.email) must appear as a Home
+ * The Books web app (https://books.wainwright.fun) must appear as a Home
  * Screen Web Clip in every child's generated profile: hidden from the
  * launcher, allowed by the web content filter, pinned to the Home Screen.
- * The host is on wainwright.email, not *.wainwright.fun.
  *
  * Also checks that existing family-app clip URLs and PayloadUUIDs stay the
  * same, so reinstalling a profile keeps each clip's localStorage.
@@ -10,11 +9,16 @@
  * Run: npx tsx packages/infra/scripts/verify-books-clip.ts
  */
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadConfig, generateProfile, webClipSites } from "../../shared/scripts/config.js";
 import { websiteIconFilename, websiteIconKeys } from "../../shared/scripts/icons.js";
 import { resolveChildConfig, listChildSubdomains } from "../../shared/scripts/resolve.js";
 
-const BOOKS_URL = "https://books.wainwright.email";
+const BOOKS_URL = "https://books.wainwright.fun";
+const BOOKS_ICON = "books.wainwright.fun.png";
+const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const FAMILY_CLIPS = [
   { name: "Snacks", url: "https://snacks.wainwright.fun" },
   { name: "Tickets", url: "https://tickets.wainwright.fun" },
@@ -47,14 +51,23 @@ function uuidsByIdentifier(xml: string): Map<string, string> {
 const config = loadConfig();
 let failures = 0;
 
-if (websiteIconFilename(BOOKS_URL) !== "books.wainwright.email.png") {
+if (websiteIconFilename(BOOKS_URL) !== BOOKS_ICON) {
   console.error(`✗ icon filename for ${BOOKS_URL} is ${websiteIconFilename(BOOKS_URL)}`);
   failures++;
 }
 const iconKeys = websiteIconKeys({ url: BOOKS_URL });
-if (!iconKeys.includes("website-icons/books.wainwright.email.png")) {
+if (!iconKeys.includes(`website-icons/${BOOKS_ICON}`)) {
   console.error(`✗ icon keys for ${BOOKS_URL}: ${iconKeys.join(", ")}`);
   failures++;
+}
+for (const iconPath of [
+  join(REPO_ROOT, "public", "website-icons", BOOKS_ICON),
+  join(REPO_ROOT, "packages", "shared", "public", "website-icons", BOOKS_ICON),
+]) {
+  if (!existsSync(iconPath)) {
+    console.error(`✗ renamed Books icon missing: ${iconPath}`);
+    failures++;
+  }
 }
 
 for (const sub of listChildSubdomains(config)) {
@@ -105,6 +118,19 @@ for (const sub of listChildSubdomains(config)) {
     console.error(`✗ ${sub}: profile XML missing Books web clip payload`);
     failures++;
     continue;
+  }
+
+  const filterOk =
+    profile.includes("com.apple.webcontent-filter") &&
+    profile.includes("<key>AllowListBookmarks</key>") &&
+    profile.includes(BOOKS_URL);
+  if (!filterOk) {
+    console.error(`✗ ${sub}: web content filter does not allow ${BOOKS_URL}`);
+    failures++;
+  }
+  if (profile.includes("books.wainwright.email")) {
+    console.error(`✗ ${sub}: profile still mentions books.wainwright.email`);
+    failures++;
   }
 
   if (!profile.includes("com.apple.webapp")) {
